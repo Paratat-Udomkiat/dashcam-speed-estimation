@@ -3,124 +3,243 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dashcam speed estimation - live demo</title>
+<title>Dashcam Speed - live demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  .viz-root {
-    color-scheme: light;
-    --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e2e2de;
-    --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
-    --series-1: #257de0;   /* predicted */
-    --series-2: #f47230;   /* true */
-    --warn-bg: #fff4e0; --warn-border: #f2a600;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:where(:not([data-theme="light"])) .viz-root {
-      color-scheme: dark;
-      --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
-      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
-      --series-1: #338ced; --series-2: #e76624;
-      --warn-bg: #2a2110; --warn-border: #d28e05;
-    }
+  /* Dark design system: slate surfaces, green accent for actions and live state.
+     Series colours stay on the validated chart palette (blue = predicted, orange = true). */
+  :root {
+    color-scheme: dark;
+    --bg: #0b1120; --bg-glow: #12203d;
+    --card: rgba(27, 35, 54, .72); --card-solid: #1b2336; --muted: #272f42;
+    --border: rgba(148, 163, 184, .16); --border-strong: rgba(148, 163, 184, .32);
+    --fg: #f8fafc; --fg-2: #cbd5e1; --fg-3: #94a3b8;
+    --accent: #22c55e; --on-accent: #0f172a; --danger: #f87171; --warn: #fbbf24;
+    --series-1: #338ced; --series-2: #e76624; --grid: rgba(148, 163, 184, .12);
+    --radius: 14px; --ease: cubic-bezier(.2, .8, .2, 1);
+    --sans: 'Fira Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'Fira Code', ui-monospace, 'Cascadia Code', Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  .viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 24px; }
-  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
-  h1 { font-size: 22px; margin: 0; }
-  .sub { color: var(--text-secondary); margin: 4px 0 0; }
-  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .seg label { padding: 7px 12px; cursor: pointer; color: var(--text-secondary); }
-  .seg input { display: none; }
-  .seg input:checked + span { color: var(--text-primary); font-weight: 600; }
-  select, button, input[type=file] { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
-                   background: var(--surface-1); color: var(--text-primary); }
-  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
-  button:disabled { opacity: .5; }
-  label.chk { color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
-  .warn { background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
-  .top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
-  @media (max-width: 860px) { .top { grid-template-columns: 1fr; } }
-  #cam { width: 100%; aspect-ratio: 1164 / 874; background: #000; border-radius: 6px; display: block; }
-  .caption { color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
-  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .stat .k { color: var(--text-secondary); font-size: 12px; }
-  .stat .v { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .stat .v small { font-size: 14px; font-weight: 400; color: var(--text-secondary); }
-  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
-  .note { color: var(--text-secondary); font-size: 12px; margin: 12px 0 0; }
-  .legend { display: flex; gap: 16px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
+  html, body { margin: 0; }
+  body {
+    font: 16px/1.5 var(--sans); color: var(--fg); min-height: 100vh; overflow-x: hidden;
+    background: radial-gradient(1200px 600px at 15% -10%, var(--bg-glow), transparent 60%),
+                radial-gradient(900px 500px at 110% 10%, #10263a, transparent 55%), var(--bg);
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px 48px; }
+
+  /* top bar */
+  .nav { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+         background: rgba(11, 17, 32, .72); border-bottom: 1px solid var(--border); }
+  .nav .wrap { display: flex; align-items: center; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: .2px; }
+  .brand svg { color: var(--accent); }
+  .brand small { color: var(--fg-3); font-weight: 400; }
+  .pill { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+          border: 1px solid var(--border); font: 500 13px/1 var(--mono); color: var(--fg-3); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-3); }
+  .pill[data-state=live] { color: var(--accent); border-color: rgba(34, 197, 94, .4); }
+  .pill[data-state=live] .dot { background: var(--accent); box-shadow: 0 0 0 0 rgba(34, 197, 94, .6); animation: pulse 1.6s infinite; }
+  .pill[data-state=error] { color: var(--danger); border-color: rgba(248, 113, 113, .4); }
+  .pill[data-state=error] .dot { background: var(--danger); }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); } 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+
+  .hero { padding: 32px 0 20px; }
+  .hero h1 { font-size: clamp(26px, 3.2vw, 36px); line-height: 1.15; margin: 0 0 8px; letter-spacing: -.5px; }
+  .hero p { color: var(--fg-3); margin: 0; max-width: 760px; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+          backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); min-width: 0; }
+
+  /* controls */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; }
+  .seg { display: inline-flex; padding: 4px; border-radius: 12px; background: var(--muted); }
+  .seg label { position: relative; }
+  .seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+  .seg span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 9px;
+              color: var(--fg-3); font-weight: 500; font-size: 14px; transition: background .2s var(--ease), color .2s var(--ease); cursor: pointer; }
+  .seg input:checked + span { background: var(--card-solid); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .field { flex: 1 1 260px; min-width: 0; }
+  select, .file { width: 100%; height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-strong);
+                  background: var(--card-solid); color: var(--fg); font: 500 14px var(--sans); cursor: pointer;
+                  transition: border-color .2s var(--ease); }
+  select:hover, .file:hover { border-color: var(--fg-3); }
+  .file { display: flex; align-items: center; gap: 10px; overflow: hidden; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .file .name { color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file .name.set { color: var(--fg); }
+  .btn { height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 18px; border-radius: 10px;
+         border: 1px solid var(--border-strong); background: transparent; color: var(--fg); font: 600 14px var(--sans);
+         cursor: pointer; transition: transform .15s var(--ease), background .2s var(--ease), opacity .2s; }
+  .btn:hover:not(:disabled) { background: rgba(148, 163, 184, .1); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover:not(:disabled) { background: #34d36c; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .toggle { display: inline-flex; align-items: center; gap: 10px; color: var(--fg-2); font-size: 14px; cursor: pointer; user-select: none; }
+  .toggle input { appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--muted);
+                  border: 1px solid var(--border-strong); position: relative; cursor: pointer; transition: background .2s var(--ease); margin: 0; }
+  .toggle input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+                         background: var(--fg-2); transition: transform .2s var(--ease); }
+  .toggle input:checked { background: var(--accent); border-color: var(--accent); }
+  .toggle input:checked::after { transform: translateX(16px); background: var(--on-accent); }
+
+  .notice { display: flex; gap: 12px; margin-top: 12px; padding: 14px 16px; border-radius: 12px; font-size: 14px; color: var(--fg-2);
+            background: rgba(251, 191, 36, .07); border: 1px solid rgba(251, 191, 36, .28); }
+  .notice svg { color: var(--warn); flex: none; margin-top: 2px; }
+  .notice b { color: var(--fg); }
+
+  /* main grid */
+  .grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .viewer { padding: 12px; }
+  .screen { position: relative; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 1164 / 874; }
+  #cam { width: 100%; height: 100%; display: block; }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--fg-3); font-size: 14px; padding: 24px; }
+  .empty svg { color: var(--border-strong); display: block; margin: 0 auto 10px; }
+  .hud { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tag { font: 500 12px/1 var(--mono); padding: 6px 8px; border-radius: 6px; background: rgba(2, 6, 23, .72); color: var(--fg-2);
+         border: 1px solid var(--border); }
+  .progress { height: 3px; background: var(--muted); border-radius: 999px; margin-top: 12px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+  .caption { color: var(--fg-3); font-size: 13px; margin-top: 8px; }
+
+  .panel { padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+  .speed .k { color: var(--fg-3); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .speed .big { font: 600 clamp(56px, 7vw, 80px)/1 var(--mono); letter-spacing: -2px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .speed .big small { font: 500 18px var(--sans); letter-spacing: 0; color: var(--fg-3); margin-left: 6px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .metric { background: rgba(15, 23, 42, .55); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; transition: opacity .2s; }
+  .metric .k { color: var(--fg-3); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .metric .v { font: 600 22px/1.3 var(--mono); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .metric .v small { font: 400 13px var(--sans); color: var(--fg-3); margin-left: 4px; }
+  .metric.off { opacity: .35; }
+  .bad { color: var(--danger); }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .fine { color: var(--fg-3); font-size: 13px; margin: 0; border-top: 1px solid var(--border); padding-top: 14px; }
+  .fine code { font: 500 12px var(--mono); color: var(--fg-2); }
+
+  .chartcard { margin-top: 16px; padding: 18px 20px 14px; }
+  .charthead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .charthead h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .legend { display: flex; gap: 16px; color: var(--fg-3); font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
   #chart { width: 100%; height: 300px; display: block; }
-  #chart text { fill: var(--text-secondary); font-size: 11px; }
-  .tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
-         border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none;
-         font-variant-numeric: tabular-nums; }
-  details summary { cursor: pointer; color: var(--text-secondary); }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 8px; font-size: 12px; }
-  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--border); }
-  .err { color: #c0392b; }
+  #chart text { fill: var(--fg-3); font: 11px var(--mono); }
+  .tip { position: fixed; pointer-events: none; z-index: 20; background: var(--card-solid); border: 1px solid var(--border-strong);
+         border-radius: 10px; padding: 10px 12px; font: 12px/1.6 var(--mono); box-shadow: 0 10px 30px rgba(0,0,0,.45); display: none; }
+  details { margin-top: 6px; }
+  details summary { cursor: pointer; color: var(--fg-3); font-size: 13px; width: fit-content; }
+  details summary:hover { color: var(--fg); }
+  .tablewrap { max-height: 280px; overflow: auto; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font: 12px var(--mono); }
+  th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--fg-3); font-weight: 500; position: sticky; top: 0; background: var(--card-solid); }
   [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  @media (max-width: 560px) { .wrap { padding: 0 14px 32px; } .metrics { grid-template-columns: 1fr; } .brand small { display: none; } }
 </style>
 </head>
-<body class="viz-root">
-<main>
-  <header>
-    <h1>Dashcam speed estimation - live demo</h1>
-    <p class="sub">Each camera frame is sent to the speed API as it plays. The API answers with the speed of the frame
-      8 frames (0.4 s) earlier, because the model looks 8 frames ahead. Camera images only: no GPS or wheel speed.</p>
-  </header>
+<body>
+<header class="nav">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+      Dashcam Speed <small>&nbsp;/ live demo</small>
+    </div>
+    <div class="pill" id="pill" data-state="idle" role="status" aria-live="polite"><span class="dot"></span><span id="pilltext">Idle</span></div>
+  </div>
+</header>
 
-  <section class="card controls">
+<main class="wrap">
+  <section class="hero">
+    <h1>Speed from camera images, in real time</h1>
+    <p>Every frame is sent to the speed API as the video plays. The answer for a frame arrives 8 frames
+       (0.4 s) later, because the model looks 8 frames ahead. No GPS, wheel speed or IMU input.</p>
+  </section>
+
+  <section class="card toolbar" aria-label="Controls">
     <div class="seg" role="radiogroup" aria-label="Source">
-      <label><input type="radio" name="src" value="drive" checked><span>Dataset drive</span></label>
-      <label><input type="radio" name="src" value="clip"><span>Upload clip</span></label>
+      <label><input type="radio" name="src" value="drive" checked><span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+        Dataset drive</span></label>
+      <label><input type="radio" name="src" value="clip"><span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+        Upload clip</span></label>
     </div>
-    <select id="drive" aria-label="Drive"></select>
-    <input type="file" id="file" accept="video/*" hidden aria-label="Video clip">
-    <button id="play" class="primary">Play</button>
-    <button id="stop" disabled>Stop</button>
-    <label class="chk"><input type="checkbox" id="realtime" checked> real-time pace (20 fps)</label>
-    <span id="status" class="caption"></span>
+    <div class="field">
+      <select id="drive" aria-label="Drive"></select>
+      <label class="file" id="filebox" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+        <input type="file" id="file" accept="video/*" aria-label="Video clip">
+        <span class="name" id="filename">Choose a video (MP4 H.264 or WebM)</span>
+      </label>
+    </div>
+    <button class="btn primary" id="play">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>
+      Play</button>
+    <button class="btn" id="stop" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      Stop</button>
+    <label class="toggle"><input type="checkbox" id="realtime" checked> Real-time pace (20 fps)</label>
   </section>
 
-  <section class="warn" id="clipwarn" hidden>
-    <b>Your own clip: read this first.</b> The model was trained only on comma2k19: one camera model, mounted behind
-    the windscreen, 1164 x 874 at 20 fps. The bird's-eye warp uses fixed pixel positions for that camera. Your clip is
-    cropped to 4:3, scaled to 1164 x 874 and sampled at 20 fps, but a different camera, lens, mounting height or
-    angle changes what the model sees, so the speed can be far off. There is no true speed for an uploaded clip, so
-    no error is shown. The clip stays in your browser; only single frames are sent to the local API.
-  </section>
+  <div class="notice" id="clipwarn" hidden role="note">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+    <div><b>Your own clip: expect it to be off.</b> The model only saw comma2k19: one camera behind the windscreen,
+      1164 x 874 at 20 fps, and the bird's-eye warp uses that camera's pixel positions. Your clip is cropped to 4:3,
+      scaled and sampled at 20 fps, but a different lens, height or angle changes what the model sees. Uploaded clips
+      have no true speed, so no error is shown. The video stays in your browser; only single frames go to the local API.</div>
+  </div>
 
-  <section class="top">
-    <div class="card">
-      <canvas id="cam" width="1164" height="874" aria-label="Current camera frame"></canvas>
-      <div class="caption" id="frameinfo">The drives listed were never used to train the deployed model. Press Play.</div>
-    </div>
-    <div class="card">
-      <div class="stats">
-        <div class="stat"><div class="k"><span class="swatch" style="background:var(--series-1)"></span>Predicted</div>
-          <div class="v" id="pred">-<small> km/h</small></div></div>
-        <div class="stat"><div class="k"><span class="swatch" style="background:var(--series-2)"></span>True (dataset label)</div>
-          <div class="v" id="true">-<small> km/h</small></div></div>
-        <div class="stat"><div class="k">RMSE so far</div><div class="v" id="rmse">-<small> km/h</small></div></div>
-        <div class="stat"><div class="k">API time per frame (median)</div><div class="v" id="ms">-<small> ms</small></div></div>
+  <section class="grid">
+    <div class="card viewer">
+      <div class="screen">
+        <canvas id="cam" width="1164" height="874" aria-label="Current camera frame"></canvas>
+        <div class="empty" id="empty">
+          <div><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+            <span id="emptytext">Pick a drive and press Play</span></div>
+        </div>
+        <div class="hud" id="hud" hidden><span class="tag" id="hudtime">0.00 s</span><span class="tag" id="hudframe">frame 0</span></div>
       </div>
-      <p class="note">Shown speeds are for frame <span id="predframe">-</span>, 8 frames behind the camera.
-        Budget at 20 fps: 50 ms per frame. Out-of-fold RMSE of this system over 68 drives: 2.09 km/h.</p>
+      <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+      <div class="caption" id="frameinfo">The drives listed were never used to train the deployed model.</div>
     </div>
+
+    <aside class="card panel" aria-label="Live results">
+      <div class="speed">
+        <div class="k"><span class="swatch" style="background:var(--series-1)"></span>Predicted speed</div>
+        <div class="big" id="pred">--<small>km/h</small></div>
+      </div>
+      <div class="metrics">
+        <div class="metric" id="m-true"><div class="k"><span class="swatch" style="background:var(--series-2)"></span>True speed</div>
+          <div class="v" id="true">--<small>km/h</small></div></div>
+        <div class="metric" id="m-rmse"><div class="k">RMSE so far</div><div class="v" id="rmse">--<small>km/h</small></div></div>
+        <div class="metric"><div class="k">API time / frame</div><div class="v" id="ms">--<small>ms</small></div></div>
+        <div class="metric"><div class="k">Showing frame</div><div class="v" id="predframe">--</div></div>
+      </div>
+      <p class="fine">Speeds lag the camera by 8 frames. Frame budget at 20 fps: <code>50 ms</code>.
+        Out-of-fold RMSE of this system over 68 drives: <code>2.09 km/h</code>.</p>
+    </aside>
   </section>
 
-  <section class="card">
-    <div class="legend">
-      <span><span class="swatch" style="background:var(--series-1)"></span>Predicted</span>
-      <span id="legendtrue"><span class="swatch" style="background:var(--series-2)"></span>True</span>
+  <section class="card chartcard">
+    <div class="charthead">
+      <h2>Speed over time</h2>
+      <div class="legend">
+        <span><span class="swatch" style="background:var(--series-1)"></span>Predicted</span>
+        <span id="legendtrue"><span class="swatch" style="background:var(--series-2)"></span>True</span>
+      </div>
     </div>
     <svg id="chart" role="img" aria-label="Predicted and true speed over time"></svg>
     <details>
       <summary>Show as table</summary>
-      <table><thead><tr><th>Frame</th><th>Time (s)</th><th>True (km/h)</th><th>Predicted (km/h)</th><th>Error</th></tr></thead>
-        <tbody id="rows"></tbody></table>
+      <div class="tablewrap"><table><thead><tr><th>Frame</th><th>Time (s)</th><th>True (km/h)</th><th>Predicted (km/h)</th><th>Error</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
     </details>
   </section>
 </main>
@@ -136,12 +255,13 @@ let n = 0, truth = null, preds = [], times = [], running = false, streamId = nul
 const mode = () => document.querySelector('input[name=src]:checked').value;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function median(a) { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; }
-const fmt = v => v === undefined || v === null ? '-' : v.toFixed(1);
+const fmt = v => v === undefined || v === null ? '--' : v.toFixed(1);
+function setPill(state, text) { $('pill').dataset.state = state; $('pilltext').textContent = text; }
 
 async function loadDrives() {
   const drives = await (await fetch('/drives')).json();
   $('drive').innerHTML = drives.map(d =>
-    `<option value="${d.drive}">Drive ${d.drive}  (${d.min_kmh}-${d.max_kmh} km/h)</option>`).join('');
+    `<option value="${d.drive}">Drive ${d.drive} · ${d.min_kmh}–${d.max_kmh} km/h</option>`).join('');
 }
 
 // ---- frame sources: each returns {count, frame(i) -> JPEG blob drawn on the canvas} ----
@@ -159,7 +279,7 @@ async function clipSource(file) {
   const video = document.createElement('video');
   video.muted = true; video.preload = 'auto'; video.src = URL.createObjectURL(file);
   await new Promise((ok, bad) => { video.onloadedmetadata = ok; video.onerror = () => bad(new Error(
-    'the browser cannot decode this video (try an H.264 MP4 or a WebM)')); });
+    'This browser cannot decode the video. Try an H.264 MP4 or a WebM.')); });
   // centre-crop to the comma2k19 aspect ratio (1164:874), then scale to 1164 x 874
   const vw = video.videoWidth, vh = video.videoHeight, a = W_CAM / H_CAM;
   const cw = vw / vh > a ? vh * a : vw, ch = vw / vh > a ? vh : vw / a;
@@ -175,40 +295,46 @@ async function clipSource(file) {
 async function play() {
   let src;
   if (mode() === 'clip') {
-    if (!$('file').files.length) { $('status').textContent = 'choose a video file first'; return; }
+    if (!$('file').files.length) { setPill('error', 'Choose a video first'); return; }
     src = await clipSource($('file').files[0]);
   } else {
     src = await driveSource($('drive').value);
   }
   n = src.count; preds = []; times = []; $('rows').innerHTML = ''; resetStats(); draw();
   const r = await fetch('/api/streams', { method: 'POST' });
-  if (!r.ok) { $('status').textContent = 'API error: ' + (await r.text()); return; }
+  if (!r.ok) { setPill('error', 'API error'); $('frameinfo').textContent = await r.text(); return; }
   streamId = (await r.json()).stream_id;
-  running = true; setButtons(); $('status').textContent = '';
+  running = true; setButtons(); setPill('live', 'Streaming');
+  $('empty').hidden = true; $('hud').hidden = false;
   for (let i = 0; i < n && running; i++) {
     const t0 = performance.now();
     const blob = await src.frame(i);
-    $('frameinfo').textContent = `${src.label} - camera frame ${i} / ${n - 1} (${(i / FPS).toFixed(2)} s)`;
+    $('frameinfo').textContent = `${src.label} · camera frame ${i + 1} of ${n}`;
+    $('hudtime').textContent = `${(i / FPS).toFixed(2)} s`; $('hudframe').textContent = `frame ${i}`;
+    $('bar').style.width = `${(100 * (i + 1) / n).toFixed(1)}%`;
     const t1 = performance.now();
     const res = await fetch(`/api/streams/${streamId}/frames`, { method: 'POST', body: blob,
                                                                  headers: { 'content-type': 'image/jpeg' } });
-    if (!res.ok) { $('status').textContent = 'API error: ' + (await res.text()); running = false; break; }
+    if (!res.ok) { setPill('error', 'API error'); $('frameinfo').textContent = await res.text(); running = false; break; }
     times.push(performance.now() - t1);
     addPredictions((await res.json()).predictions);
     if ($('realtime').checked) await sleep(Math.max(0, 1000 / FPS - (performance.now() - t0)));
   }
+  const stopped = running === false && preds.filter(v => v !== undefined).length < n;
   if (streamId) {
     const end = await fetch(`/api/streams/${streamId}/end`, { method: 'POST' });
     if (end.ok) addPredictions((await end.json()).predictions);
   }
   if (src.done) src.done();
   streamId = null; running = false; setButtons();
-  $('status').textContent = preds.length ? `done: ${preds.filter(v => v !== undefined).length} frames predicted` : '';
+  if ($('pill').dataset.state !== 'error') setPill('idle', stopped ? 'Stopped' : 'Done');
 }
 
 function resetStats() {
-  for (const id of ['pred', 'true', 'rmse']) $(id).innerHTML = '-<small> km/h</small>';
-  $('ms').innerHTML = '-<small> ms</small>'; $('predframe').textContent = '-';
+  $('pred').innerHTML = '--<small>km/h</small>';
+  for (const id of ['true', 'rmse']) $(id).innerHTML = '--<small>km/h</small>';
+  $('ms').innerHTML = '--<small>ms</small>'; $('ms').classList.remove('bad'); $('predframe').textContent = '--';
+  $('bar').style.width = '0';
 }
 
 function addPredictions(ps) {
@@ -217,26 +343,26 @@ function addPredictions(ps) {
     if (p.frame % FPS === 0) {
       const t = truth ? truth[p.frame] : null, e = truth ? p.speed_kmh - t : null;
       $('rows').insertAdjacentHTML('beforeend', `<tr><td>${p.frame}</td><td>${(p.frame / FPS).toFixed(1)}</td>
-        <td>${fmt(t)}</td><td>${fmt(p.speed_kmh)}</td><td>${e === null ? '-' : (e >= 0 ? '+' : '') + e.toFixed(1)}</td></tr>`);
+        <td>${fmt(t)}</td><td>${fmt(p.speed_kmh)}</td><td>${e === null ? '--' : (e >= 0 ? '+' : '') + e.toFixed(1)}</td></tr>`);
     }
   }
   if (!ps.length) return;
   const last = ps[ps.length - 1].frame;
-  $('pred').innerHTML = `${fmt(preds[last])}<small> km/h</small>`;
+  $('pred').innerHTML = `${fmt(preds[last])}<small>km/h</small>`;
   $('predframe').textContent = last;
   if (truth) {
-    $('true').innerHTML = `${fmt(truth[last])}<small> km/h</small>`;
+    $('true').innerHTML = `${fmt(truth[last])}<small>km/h</small>`;
     const errs = preds.map((p, i) => p - truth[i]).filter(e => e === e);
-    $('rmse').innerHTML = `${Math.sqrt(errs.reduce((s, e) => s + e * e, 0) / errs.length).toFixed(2)}<small> km/h</small>`;
+    $('rmse').innerHTML = `${Math.sqrt(errs.reduce((s, e) => s + e * e, 0) / errs.length).toFixed(2)}<small>km/h</small>`;
   }
   const m = median(times);
-  $('ms').innerHTML = `${m.toFixed(0)}<small> ms</small>`;
-  $('ms').className = 'v' + (m > 50 ? ' err' : '');
+  $('ms').innerHTML = `${m.toFixed(0)}<small>ms</small>`;
+  $('ms').classList.toggle('bad', m > 50);
   draw();
 }
 
 // ---- chart: one y axis (km/h), x = seconds, 2px lines, crosshair + tooltip ----
-const M = { l: 40, r: 12, t: 10, b: 26 };
+const M = { l: 40, r: 12, t: 12, b: 26 };
 let geom = null;
 function draw() {
   const svg = $('chart'); svg.innerHTML = '';
@@ -254,19 +380,19 @@ function draw() {
   const step = (hi - lo) > 60 ? 20 : 10;
   for (let v = lo; v <= hi; v += step) {
     el('line', { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v), stroke: 'var(--grid)' });
-    el('text', { x: M.l - 6, y: y(v) + 4, 'text-anchor': 'end' }).textContent = v;
+    el('text', { x: M.l - 8, y: y(v) + 4, 'text-anchor': 'end' }).textContent = v;
   }
   const secs = (n - 1) / FPS, tick = secs > 120 ? 30 : secs > 40 ? 10 : 5;
   for (let s = 0; s <= secs; s += tick) {
-    el('text', { x: x(s * FPS), y: H - 6, 'text-anchor': 'middle' }).textContent = s + ' s';
+    el('text', { x: x(s * FPS), y: H - 6, 'text-anchor': 'middle' }).textContent = s + 's';
   }
-  el('text', { x: M.l, y: M.t + 2, 'dominant-baseline': 'hanging', dx: 4 }).textContent = 'km/h';
+  el('text', { x: M.l + 4, y: M.t, 'dominant-baseline': 'hanging' }).textContent = 'km/h';
   const path = a => a.map((v, i) => v === undefined ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)
                      .filter(Boolean).join(' L');
   if (truth) el('path', { d: 'M' + path(truth), fill: 'none', stroke: 'var(--series-2)', 'stroke-width': 2, 'stroke-linejoin': 'round' });
   if (preds.length) el('path', { d: 'M' + path(preds), fill: 'none', stroke: 'var(--series-1)', 'stroke-width': 2,
                                  'stroke-linejoin': 'round' });
-  geom.cross = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--text-secondary)', 'stroke-dasharray': '3 3', visibility: 'hidden' });
+  geom.cross = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--fg-3)', 'stroke-dasharray': '3 3', visibility: 'hidden' });
 }
 
 $('chart').addEventListener('mousemove', ev => {
@@ -277,9 +403,9 @@ $('chart').addEventListener('mousemove', ev => {
   geom.cross.setAttribute('x1', geom.x(i)); geom.cross.setAttribute('x2', geom.x(i));
   geom.cross.setAttribute('visibility', 'visible');
   const tip = $('tip');
-  tip.innerHTML = `<b>${(i / FPS).toFixed(2)} s</b> (frame ${i})` +
-    (truth ? `<br><span class="swatch" style="background:var(--series-2)"></span>True ${fmt(truth[i])} km/h` : '') +
-    `<br><span class="swatch" style="background:var(--series-1)"></span>Predicted ${fmt(preds[i])} km/h`;
+  tip.innerHTML = `<b>${(i / FPS).toFixed(2)} s</b> · frame ${i}` +
+    (truth ? `<br><span class="swatch" style="background:var(--series-2)"></span> True ${fmt(truth[i])} km/h` : '') +
+    `<br><span class="swatch" style="background:var(--series-1)"></span> Predicted ${fmt(preds[i])} km/h`;
   tip.style.display = 'block';
   tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
   tip.style.top = (ev.clientY + 14) + 'px';
@@ -293,16 +419,21 @@ function setButtons() {
 }
 function onMode() {
   const clip = mode() === 'clip';
-  $('drive').hidden = clip; $('file').hidden = !clip; $('clipwarn').hidden = !clip;
-  for (const id of ['true', 'rmse']) $(id).closest('.stat').style.opacity = clip ? .4 : 1;
-  $('frameinfo').textContent = clip
-    ? 'Choose a video file (H.264 MP4 or WebM) and press Play.'
-    : 'The drives listed were never used to train the deployed model. Press Play.';
+  $('drive').hidden = clip; $('filebox').hidden = !clip; $('clipwarn').hidden = !clip;
+  $('m-true').classList.toggle('off', clip); $('m-rmse').classList.toggle('off', clip);
+  $('frameinfo').textContent = clip ? 'Uploaded clips have no true speed: only the prediction is shown.'
+                                    : 'The drives listed were never used to train the deployed model.';
+  $('emptytext').textContent = clip ? 'Choose a video and press Play' : 'Pick a drive and press Play';
+  $('empty').hidden = false; $('hud').hidden = true; ctx.clearRect(0, 0, W_CAM, H_CAM);
+  setPill('idle', 'Idle');
   if (clip) { truth = null; n = 0; preds = []; resetStats(); draw(); } else showDrive();
 }
-async function showDrive() { truth = await (await fetch(`/drives/${$('drive').value}/speeds`)).json(); n = truth.length; preds = []; draw(); }
+async function showDrive() { truth = await (await fetch(`/drives/${$('drive').value}/speeds`)).json(); n = truth.length; preds = []; resetStats(); draw(); }
 document.querySelectorAll('input[name=src]').forEach(r => r.onchange = onMode);
-$('play').onclick = () => play().catch(e => { $('status').textContent = String(e.message || e); running = false; setButtons(); });
+$('file').onchange = () => { const f = $('file').files[0];
+  $('filename').textContent = f ? f.name : 'Choose a video (MP4 H.264 or WebM)'; $('filename').classList.toggle('set', !!f); };
+$('play').onclick = () => play().catch(e => { setPill('error', 'Error'); $('frameinfo').textContent = String(e.message || e);
+                                              running = false; setButtons(); });
 $('stop').onclick = () => { running = false; };
 $('drive').onchange = showDrive;
 addEventListener('resize', draw);
