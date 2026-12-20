@@ -1,0 +1,15 @@
+# docker compose up --build   (needs deploy/onnx/td_int8_dynamic.onnx and deploy/onnx/fg.onnx)
+services:
+  api:
+    build:
+      context: .
+      dockerfile: deploy/api/Dockerfile
+    image: dashcam-speed-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./deploy/onnx:/models:ro
+    environment:
+      # 4 was fastest of 4/6/8/16/default on a Core Ultra 9 185H under Docker Desktop (WSL2); tune per machine
+      ORT_THREADS: "${ORT_THREADS:-4}"
+      MAX_STREAMS: "16"

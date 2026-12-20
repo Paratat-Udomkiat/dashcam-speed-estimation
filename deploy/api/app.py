@@ -22,7 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from .predictor import BIAS, LOOKAHEAD, WINDOW, Models, Stream
 
 ONNX_DIR = os.environ.get('ONNX_DIR', os.path.join(os.path.dirname(__file__), '..', 'onnx'))
-THREADS = int(os.environ.get('ORT_THREADS', '0')) or None
+THREADS = int(os.environ.get('ORT_THREADS') or 0) or None
 MAX_STREAMS = int(os.environ.get('MAX_STREAMS', '16'))
 
 app = FastAPI(title='Dashcam speed estimation', version='1.0')
