@@ -1,0 +1,13 @@
+round,backend,view,median_ms,p90_ms,p99_ms,runs,cpu,threads,torch,on_ac_start,on_ac_end,battery_pct_start,battery_pct_end,power_plan_start,power_plan_end
+1,pytorch,td,20.984900002076756,21.877009999298025,23.713489004003346,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+1,onnx,td,9.41114999295678,10.090370003308635,11.460283001943024,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+1,pytorch,fg,22.447449999162927,25.49390000058338,27.630757003062172,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+1,onnx,fg,8.812350002699532,9.387250005966052,10.310221000981981,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+2,pytorch,td,21.184749995882157,22.154249990126118,22.989634995028602,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+2,onnx,td,9.907499996188562,10.528280009748414,13.692103001667418,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+2,pytorch,fg,21.557749998464715,22.334000005503185,23.726313001825474,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+2,onnx,fg,9.11774999985937,9.762829993269406,10.839948000502769,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+3,pytorch,td,21.983650003676303,23.310649998893496,25.96891000168398,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+3,onnx,td,9.82740000472404,10.510580000118352,11.38081199736916,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+3,pytorch,fg,22.106849995907396,26.244220005173702,28.336751007591374,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced
+3,onnx,fg,9.536899997328874,10.264149992144667,12.161883006920103,200,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,True,True,100,100,Balanced,Balanced

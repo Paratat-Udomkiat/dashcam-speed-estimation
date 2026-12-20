@@ -1,4 +1,4 @@
-"""Step 2: model inference latency of the current PyTorch models, batch 1, one prediction per call.
+"""Steps 2 and 4: model inference latency, PyTorch or ONNX Runtime, batch 1, one prediction per call.
 
 Measures one forward pass of each architecture with its real checkpoint:
   top-down  ConvNeXt-Tiny, 17 RGB top-down frames -> input 1 x 51 x 192 x 96
@@ -8,8 +8,8 @@ estimated as (measured time per pass) x (number of passes). That estimate is lab
 Only the network is timed: no image decoding, top-down warping or memmap reads (those come later, in the API).
 
 Usage (from the repository root):
-  py -3.10 deploy/benchmark_latency.py --data-root "../final_Project" [--device cpu] [--threads 16] [--runs 200]
-Writes deploy/results/latency_pytorch_{device}.csv
+  py -3.10 deploy/benchmark_latency.py --data-root "../final_Project" [--backend pytorch|onnx] [--device cpu] [--threads 16] [--runs 200]
+Writes deploy/results/latency_{backend}_{device}.csv
 """
 import argparse
 import os
@@ -19,13 +19,12 @@ import time
 
 import numpy as np
 import pandas as pd
-import timm
+import onnxruntime as ort
 import torch
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
-from topdown_utils import get_convnext_tiny_topdown  # noqa: E402
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from model_zoo import INPUT_SHAPE, build as build_torch  # noqa: E402
 
 # Forward passes per output frame in the submitted system (src/final_test_eval.py), worst case:
 #   top-down: 12 models x (stride 1 + stride 2, the stride-2 pass is used below 55 km/h)        = 24
@@ -33,19 +32,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ENSEMBLE_PASSES = {'td': 24, 'fg': 30}
 
 
-def build(view, root):
-    if view == 'td':
-        model = get_convnext_tiny_topdown(num_frames=17)
-        state = torch.load(os.path.join(root, 'outputs', 'ckpt_CV_ConvNeXt_TopDown17S_fold0_latest.pth'),
-                           map_location='cpu')['model_state_dict']
-        shape = (1, 51, 192, 96)
-    else:
-        model = timm.create_model('convnext_nano.in12k_ft_in1k', pretrained=False, in_chans=10, num_classes=1)
-        state = torch.load(os.path.join(root, 'outputs', 'ckpt_CV_FGN15_fold0_latest.pth'), map_location='cpu')['model']
-        shape = (1, 10, 144, 256)
-    model.load_state_dict(state)
+def build(view, root, backend, threads):
+    """Returns (predict function taking a numpy batch, input shape, parameter count)."""
+    model = build_torch(view, root)
     n_params = sum(p.numel() for p in model.parameters())
-    return model.eval(), shape, n_params
+    shape = (1, *INPUT_SHAPE[view])
+    if backend == 'onnx':
+        path = os.path.join(HERE, 'onnx', f'{view}.onnx')
+        if not os.path.exists(path):
+            sys.exit(f'{path} not found: run deploy/export_onnx.py first')
+        opts = ort.SessionOptions()
+        if threads:
+            opts.intra_op_num_threads = threads
+        sess = ort.InferenceSession(path, opts, providers=['CPUExecutionProvider'])
+        return (lambda x: sess.run(None, {'input': x})), shape, n_params
+    return model, shape, n_params
 
 
 def time_model(model, x, device, warmup, runs):
@@ -67,11 +68,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--data-root', required=True, help='folder that holds outputs/ (the checkpoints)')
     ap.add_argument('--device', default='cpu', choices=['cpu', 'cuda'])
+    ap.add_argument('--backend', default='pytorch', choices=['pytorch', 'onnx'], help='onnx runs on the CPU only')
     ap.add_argument('--threads', type=int, default=None, help='torch CPU threads (default: torch default)')
     ap.add_argument('--warmup', type=int, default=20)
     ap.add_argument('--runs', type=int, default=200)
     args = ap.parse_args()
 
+    if args.backend == 'onnx' and args.device != 'cpu':
+        sys.exit('the onnx backend is measured on the CPU only')
     if args.threads:
         torch.set_num_threads(args.threads)
     torch.manual_seed(0)
@@ -82,15 +86,18 @@ def main():
                              capture_output=True, text=True).stdout.strip() or cpu
     except OSError:
         pass
-    env = {'device': args.device, 'cpu': cpu, 'torch_threads': torch.get_num_threads(), 'torch': torch.__version__,
+    env = {'backend': args.backend, 'device': args.device, 'cpu': cpu, 'torch_threads': torch.get_num_threads(), 'torch': torch.__version__,
            'gpu': torch.cuda.get_device_name(0) if args.device == 'cuda' else ''}
     print(env)
 
     rows = []
     for view in ('td', 'fg'):
-        model, shape, n_params = build(view, args.data_root)
-        model = model.to(args.device)
-        x = torch.randn(shape, device=args.device)  # latency does not depend on pixel values
+        model, shape, n_params = build(view, args.data_root, args.backend, args.threads)
+        if args.backend == 'onnx':
+            x = torch.randn(shape).numpy()  # latency does not depend on pixel values
+        else:
+            model = model.to(args.device)
+            x = torch.randn(shape, device=args.device)
         t = time_model(model, x, args.device, args.warmup, args.runs)
         rows.append({'view': view, 'input': 'x'.join(map(str, shape)), 'params_M': n_params / 1e6,
                      'median_ms': np.median(t), 'p90_ms': np.percentile(t, 90), 'p99_ms': np.percentile(t, 99),
@@ -107,7 +114,7 @@ def main():
     print(f'submitted ensemble, worst case:      {full:.0f} ms per prediction (estimated = passes x median)')
     print(f'camera frame budget at 20 fps:       50 ms')
     os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
-    path = os.path.join(HERE, 'results', f'latency_pytorch_{args.device}.csv')
+    path = os.path.join(HERE, 'results', f'latency_{args.backend}_{args.device}.csv')
     out.to_csv(path, index=False)
     print(f'saved {path}')
 

@@ -1,0 +1,3 @@
+view,input,params_M,median_ms,p90_ms,p99_ms,runs,ensemble_passes,ensemble_ms_estimated,backend,device,cpu,torch_threads,torch,gpu
+td,1x51x192x96,27.894625,12.331950005318504,16.780189998098646,26.360971992980904,200,24,295.9668001276441,onnx,cpu,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,
+fg,1x10x144x256,14.962161,10.479450000275392,15.133879991481079,37.55900400152307,200,30,314.38350000826176,onnx,cpu,Intel(R) Core(TM) Ultra 9 185H,16,2.6.0+cu124,
