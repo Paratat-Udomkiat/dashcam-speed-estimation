@@ -1,0 +1,6 @@
+# Runtime dependencies of the API only (no PyTorch: the models run in ONNX Runtime)
+numpy==2.2.6
+opencv-python-headless==4.11.0.86
+onnxruntime==1.20.1
+fastapi==0.114.2
+uvicorn==0.30.6

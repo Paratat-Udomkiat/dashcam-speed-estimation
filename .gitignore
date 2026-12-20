@@ -8,3 +8,6 @@ outputs/
 *.pt
 __pycache__/
 .ipynb_checkpoints/
+
+# exported models (rebuild with deploy/export_onnx.py)
+*.onnx
