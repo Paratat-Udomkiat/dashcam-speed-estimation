@@ -1,0 +1,5 @@
+﻿# API runtime + what the tests need (no PyTorch: the tests use a fake model, see tests/conftest.py)
+-r deploy/api/requirements.txt
+pandas==2.3.3
+httpx==0.28.1
+pytest==8.4.0
