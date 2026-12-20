@@ -295,6 +295,9 @@ function onMode() {
   const clip = mode() === 'clip';
   $('drive').hidden = clip; $('file').hidden = !clip; $('clipwarn').hidden = !clip;
   for (const id of ['true', 'rmse']) $(id).closest('.stat').style.opacity = clip ? .4 : 1;
+  $('frameinfo').textContent = clip
+    ? 'Choose a video file (H.264 MP4 or WebM) and press Play.'
+    : 'The drives listed were never used to train the deployed model. Press Play.';
   if (clip) { truth = null; n = 0; preds = []; resetStats(); draw(); } else showDrive();
 }
 async function showDrive() { truth = await (await fetch(`/drives/${$('drive').value}/speeds`)).json(); n = truth.length; preds = []; draw(); }
