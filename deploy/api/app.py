@@ -26,8 +26,15 @@ THREADS = int(os.environ.get('ORT_THREADS') or 0) or None
 MAX_STREAMS = int(os.environ.get('MAX_STREAMS', '16'))
 
 app = FastAPI(title='Dashcam speed estimation', version='1.0')
-models = Models(ONNX_DIR, THREADS)
+models = None  # loaded on first use, so the app can be imported (and tested) without the model files
 streams = {}
+
+
+def get_models():
+    global models
+    if models is None:
+        models = Models(ONNX_DIR, THREADS)
+    return models
 
 
 def get_stream(stream_id):
@@ -39,7 +46,10 @@ def get_stream(stream_id):
 
 @app.get('/health')
 def health():
-    return {'status': 'ok', 'open_streams': len(streams), 'lookahead_frames': LOOKAHEAD,
+    found = all(os.path.exists(os.path.join(ONNX_DIR, f)) for f in ('td_int8_dynamic.onnx', 'fg.onnx'))
+    if models is None and not found:
+        raise HTTPException(503, f'model files not found in {ONNX_DIR}')
+    return {'status': 'ok', 'models_loaded': models is not None, 'open_streams': len(streams), 'lookahead_frames': LOOKAHEAD,
             'smoothing_window': WINDOW, 'bias_kmh': BIAS}
 
 
@@ -48,7 +58,7 @@ def open_stream():
     if len(streams) >= MAX_STREAMS:
         raise HTTPException(429, 'too many open streams')
     stream_id = uuid.uuid4().hex
-    streams[stream_id] = Stream(models)
+    streams[stream_id] = Stream(get_models())
     return {'stream_id': stream_id}
 
 
