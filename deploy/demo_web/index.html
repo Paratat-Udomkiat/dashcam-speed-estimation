@@ -1,0 +1,309 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashcam speed estimation - live demo</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e2e2de;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+    --series-1: #257de0;   /* predicted */
+    --series-2: #f47230;   /* true */
+    --warn-bg: #fff4e0; --warn-border: #f2a600;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+      --series-1: #338ced; --series-2: #e76624;
+      --warn-bg: #2a2110; --warn-border: #d28e05;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  .sub { color: var(--text-secondary); margin: 4px 0 0; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg label { padding: 7px 12px; cursor: pointer; color: var(--text-secondary); }
+  .seg input { display: none; }
+  .seg input:checked + span { color: var(--text-primary); font-weight: 600; }
+  select, button, input[type=file] { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+                   background: var(--surface-1); color: var(--text-primary); }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  button:disabled { opacity: .5; }
+  label.chk { color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
+  .warn { background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .top { grid-template-columns: 1fr; } }
+  #cam { width: 100%; aspect-ratio: 1164 / 874; background: #000; border-radius: 6px; display: block; }
+  .caption { color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat .k { color: var(--text-secondary); font-size: 12px; }
+  .stat .v { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 14px; font-weight: 400; color: var(--text-secondary); }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+  .note { color: var(--text-secondary); font-size: 12px; margin: 12px 0 0; }
+  .legend { display: flex; gap: 16px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
+  #chart { width: 100%; height: 300px; display: block; }
+  #chart text { fill: var(--text-secondary); font-size: 11px; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none;
+         font-variant-numeric: tabular-nums; }
+  details summary { cursor: pointer; color: var(--text-secondary); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 8px; font-size: 12px; }
+  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--border); }
+  .err { color: #c0392b; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <header>
+    <h1>Dashcam speed estimation - live demo</h1>
+    <p class="sub">Each camera frame is sent to the speed API as it plays. The API answers with the speed of the frame
+      8 frames (0.4 s) earlier, because the model looks 8 frames ahead. Camera images only: no GPS or wheel speed.</p>
+  </header>
+
+  <section class="card controls">
+    <div class="seg" role="radiogroup" aria-label="Source">
+      <label><input type="radio" name="src" value="drive" checked><span>Dataset drive</span></label>
+      <label><input type="radio" name="src" value="clip"><span>Upload clip</span></label>
+    </div>
+    <select id="drive" aria-label="Drive"></select>
+    <input type="file" id="file" accept="video/*" hidden aria-label="Video clip">
+    <button id="play" class="primary">Play</button>
+    <button id="stop" disabled>Stop</button>
+    <label class="chk"><input type="checkbox" id="realtime" checked> real-time pace (20 fps)</label>
+    <span id="status" class="caption"></span>
+  </section>
+
+  <section class="warn" id="clipwarn" hidden>
+    <b>Your own clip: read this first.</b> The model was trained only on comma2k19: one camera model, mounted behind
+    the windscreen, 1164 x 874 at 20 fps. The bird's-eye warp uses fixed pixel positions for that camera. Your clip is
+    cropped to 4:3, scaled to 1164 x 874 and sampled at 20 fps, but a different camera, lens, mounting height or
+    angle changes what the model sees, so the speed can be far off. There is no true speed for an uploaded clip, so
+    no error is shown. The clip stays in your browser; only single frames are sent to the local API.
+  </section>
+
+  <section class="top">
+    <div class="card">
+      <canvas id="cam" width="1164" height="874" aria-label="Current camera frame"></canvas>
+      <div class="caption" id="frameinfo">The drives listed were never used to train the deployed model. Press Play.</div>
+    </div>
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="k"><span class="swatch" style="background:var(--series-1)"></span>Predicted</div>
+          <div class="v" id="pred">-<small> km/h</small></div></div>
+        <div class="stat"><div class="k"><span class="swatch" style="background:var(--series-2)"></span>True (dataset label)</div>
+          <div class="v" id="true">-<small> km/h</small></div></div>
+        <div class="stat"><div class="k">RMSE so far</div><div class="v" id="rmse">-<small> km/h</small></div></div>
+        <div class="stat"><div class="k">API time per frame (median)</div><div class="v" id="ms">-<small> ms</small></div></div>
+      </div>
+      <p class="note">Shown speeds are for frame <span id="predframe">-</span>, 8 frames behind the camera.
+        Budget at 20 fps: 50 ms per frame. Out-of-fold RMSE of this system over 68 drives: 2.09 km/h.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="legend">
+      <span><span class="swatch" style="background:var(--series-1)"></span>Predicted</span>
+      <span id="legendtrue"><span class="swatch" style="background:var(--series-2)"></span>True</span>
+    </div>
+    <svg id="chart" role="img" aria-label="Predicted and true speed over time"></svg>
+    <details>
+      <summary>Show as table</summary>
+      <table><thead><tr><th>Frame</th><th>Time (s)</th><th>True (km/h)</th><th>Predicted (km/h)</th><th>Error</th></tr></thead>
+        <tbody id="rows"></tbody></table>
+    </details>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const W_CAM = 1164, H_CAM = 874, FPS = 20;
+const ctx = $('cam').getContext('2d');
+let n = 0, truth = null, preds = [], times = [], running = false, streamId = null;
+
+const mode = () => document.querySelector('input[name=src]:checked').value;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function median(a) { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; }
+const fmt = v => v === undefined || v === null ? '-' : v.toFixed(1);
+
+async function loadDrives() {
+  const drives = await (await fetch('/drives')).json();
+  $('drive').innerHTML = drives.map(d =>
+    `<option value="${d.drive}">Drive ${d.drive}  (${d.min_kmh}-${d.max_kmh} km/h)</option>`).join('');
+}
+
+// ---- frame sources: each returns {count, frame(i) -> JPEG blob drawn on the canvas} ----
+async function driveSource(d) {
+  truth = await (await fetch(`/drives/${d}/speeds`)).json();
+  return { count: truth.length, label: `Drive ${d}`, frame: async i => {
+    const blob = await (await fetch(`/drives/${d}/frames/${i}`)).blob();
+    ctx.drawImage(await createImageBitmap(blob), 0, 0, W_CAM, H_CAM);
+    return blob;
+  } };
+}
+
+async function clipSource(file) {
+  truth = null;
+  const video = document.createElement('video');
+  video.muted = true; video.preload = 'auto'; video.src = URL.createObjectURL(file);
+  await new Promise((ok, bad) => { video.onloadedmetadata = ok; video.onerror = () => bad(new Error(
+    'the browser cannot decode this video (try an H.264 MP4 or a WebM)')); });
+  // centre-crop to the comma2k19 aspect ratio (1164:874), then scale to 1164 x 874
+  const vw = video.videoWidth, vh = video.videoHeight, a = W_CAM / H_CAM;
+  const cw = vw / vh > a ? vh * a : vw, ch = vw / vh > a ? vh : vw / a;
+  const sx = (vw - cw) / 2, sy = (vh - ch) / 2;
+  const seek = t => new Promise(ok => { video.onseeked = ok; video.currentTime = t; });
+  return { count: Math.floor(video.duration * FPS), label: `${file.name} (${vw} x ${vh})`, frame: async i => {
+    await seek(Math.min(i / FPS, video.duration - 1e-3));
+    ctx.drawImage(video, sx, sy, cw, ch, 0, 0, W_CAM, H_CAM);
+    return await new Promise(ok => $('cam').toBlob(ok, 'image/jpeg', 0.95));
+  }, done: () => URL.revokeObjectURL(video.src) };
+}
+
+async function play() {
+  let src;
+  if (mode() === 'clip') {
+    if (!$('file').files.length) { $('status').textContent = 'choose a video file first'; return; }
+    src = await clipSource($('file').files[0]);
+  } else {
+    src = await driveSource($('drive').value);
+  }
+  n = src.count; preds = []; times = []; $('rows').innerHTML = ''; resetStats(); draw();
+  const r = await fetch('/api/streams', { method: 'POST' });
+  if (!r.ok) { $('status').textContent = 'API error: ' + (await r.text()); return; }
+  streamId = (await r.json()).stream_id;
+  running = true; setButtons(); $('status').textContent = '';
+  for (let i = 0; i < n && running; i++) {
+    const t0 = performance.now();
+    const blob = await src.frame(i);
+    $('frameinfo').textContent = `${src.label} - camera frame ${i} / ${n - 1} (${(i / FPS).toFixed(2)} s)`;
+    const t1 = performance.now();
+    const res = await fetch(`/api/streams/${streamId}/frames`, { method: 'POST', body: blob,
+                                                                 headers: { 'content-type': 'image/jpeg' } });
+    if (!res.ok) { $('status').textContent = 'API error: ' + (await res.text()); running = false; break; }
+    times.push(performance.now() - t1);
+    addPredictions((await res.json()).predictions);
+    if ($('realtime').checked) await sleep(Math.max(0, 1000 / FPS - (performance.now() - t0)));
+  }
+  if (streamId) {
+    const end = await fetch(`/api/streams/${streamId}/end`, { method: 'POST' });
+    if (end.ok) addPredictions((await end.json()).predictions);
+  }
+  if (src.done) src.done();
+  streamId = null; running = false; setButtons();
+  $('status').textContent = preds.length ? `done: ${preds.filter(v => v !== undefined).length} frames predicted` : '';
+}
+
+function resetStats() {
+  for (const id of ['pred', 'true', 'rmse']) $(id).innerHTML = '-<small> km/h</small>';
+  $('ms').innerHTML = '-<small> ms</small>'; $('predframe').textContent = '-';
+}
+
+function addPredictions(ps) {
+  for (const p of ps) {
+    preds[p.frame] = p.speed_kmh;
+    if (p.frame % FPS === 0) {
+      const t = truth ? truth[p.frame] : null, e = truth ? p.speed_kmh - t : null;
+      $('rows').insertAdjacentHTML('beforeend', `<tr><td>${p.frame}</td><td>${(p.frame / FPS).toFixed(1)}</td>
+        <td>${fmt(t)}</td><td>${fmt(p.speed_kmh)}</td><td>${e === null ? '-' : (e >= 0 ? '+' : '') + e.toFixed(1)}</td></tr>`);
+    }
+  }
+  if (!ps.length) return;
+  const last = ps[ps.length - 1].frame;
+  $('pred').innerHTML = `${fmt(preds[last])}<small> km/h</small>`;
+  $('predframe').textContent = last;
+  if (truth) {
+    $('true').innerHTML = `${fmt(truth[last])}<small> km/h</small>`;
+    const errs = preds.map((p, i) => p - truth[i]).filter(e => e === e);
+    $('rmse').innerHTML = `${Math.sqrt(errs.reduce((s, e) => s + e * e, 0) / errs.length).toFixed(2)}<small> km/h</small>`;
+  }
+  const m = median(times);
+  $('ms').innerHTML = `${m.toFixed(0)}<small> ms</small>`;
+  $('ms').className = 'v' + (m > 50 ? ' err' : '');
+  draw();
+}
+
+// ---- chart: one y axis (km/h), x = seconds, 2px lines, crosshair + tooltip ----
+const M = { l: 40, r: 12, t: 10, b: 26 };
+let geom = null;
+function draw() {
+  const svg = $('chart'); svg.innerHTML = '';
+  const W = svg.clientWidth, H = svg.clientHeight;
+  $('legendtrue').hidden = !truth;
+  if (n < 2) return;
+  const vals = (truth || []).concat(preds.filter(v => v !== undefined));
+  const lo = vals.length ? Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10) : 0;
+  const hi = vals.length ? Math.ceil((Math.max(...vals) + 10) / 10) * 10 : 140;
+  const x = i => M.l + (W - M.l - M.r) * i / (n - 1);
+  const y = v => M.t + (H - M.t - M.b) * (1 - (v - lo) / (hi - lo));
+  geom = { x, y, W, H };
+  const el = (tag, attrs) => { const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; };
+  const step = (hi - lo) > 60 ? 20 : 10;
+  for (let v = lo; v <= hi; v += step) {
+    el('line', { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v), stroke: 'var(--grid)' });
+    el('text', { x: M.l - 6, y: y(v) + 4, 'text-anchor': 'end' }).textContent = v;
+  }
+  const secs = (n - 1) / FPS, tick = secs > 120 ? 30 : secs > 40 ? 10 : 5;
+  for (let s = 0; s <= secs; s += tick) {
+    el('text', { x: x(s * FPS), y: H - 6, 'text-anchor': 'middle' }).textContent = s + ' s';
+  }
+  el('text', { x: M.l, y: M.t + 2, 'dominant-baseline': 'hanging', dx: 4 }).textContent = 'km/h';
+  const path = a => a.map((v, i) => v === undefined ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)
+                     .filter(Boolean).join(' L');
+  if (truth) el('path', { d: 'M' + path(truth), fill: 'none', stroke: 'var(--series-2)', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  if (preds.length) el('path', { d: 'M' + path(preds), fill: 'none', stroke: 'var(--series-1)', 'stroke-width': 2,
+                                 'stroke-linejoin': 'round' });
+  geom.cross = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--text-secondary)', 'stroke-dasharray': '3 3', visibility: 'hidden' });
+}
+
+$('chart').addEventListener('mousemove', ev => {
+  if (!geom || n < 2) return;
+  const box = $('chart').getBoundingClientRect();
+  const i = Math.round((ev.clientX - box.left - M.l) / (geom.W - M.l - M.r) * (n - 1));
+  if (i < 0 || i >= n) { hideTip(); return; }
+  geom.cross.setAttribute('x1', geom.x(i)); geom.cross.setAttribute('x2', geom.x(i));
+  geom.cross.setAttribute('visibility', 'visible');
+  const tip = $('tip');
+  tip.innerHTML = `<b>${(i / FPS).toFixed(2)} s</b> (frame ${i})` +
+    (truth ? `<br><span class="swatch" style="background:var(--series-2)"></span>True ${fmt(truth[i])} km/h` : '') +
+    `<br><span class="swatch" style="background:var(--series-1)"></span>Predicted ${fmt(preds[i])} km/h`;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = (ev.clientY + 14) + 'px';
+});
+function hideTip() { $('tip').style.display = 'none'; if (geom && geom.cross) geom.cross.setAttribute('visibility', 'hidden'); }
+$('chart').addEventListener('mouseleave', hideTip);
+
+function setButtons() {
+  $('play').disabled = running; $('stop').disabled = !running; $('drive').disabled = running; $('file').disabled = running;
+  document.querySelectorAll('input[name=src]').forEach(r => r.disabled = running);
+}
+function onMode() {
+  const clip = mode() === 'clip';
+  $('drive').hidden = clip; $('file').hidden = !clip; $('clipwarn').hidden = !clip;
+  for (const id of ['true', 'rmse']) $(id).closest('.stat').style.opacity = clip ? .4 : 1;
+  if (clip) { truth = null; n = 0; preds = []; resetStats(); draw(); } else showDrive();
+}
+async function showDrive() { truth = await (await fetch(`/drives/${$('drive').value}/speeds`)).json(); n = truth.length; preds = []; draw(); }
+document.querySelectorAll('input[name=src]').forEach(r => r.onchange = onMode);
+$('play').onclick = () => play().catch(e => { $('status').textContent = String(e.message || e); running = false; setButtons(); });
+$('stop').onclick = () => { running = false; };
+$('drive').onchange = showDrive;
+addEventListener('resize', draw);
+loadDrives().then(showDrive);
+</script>
+</body>
+</html>
