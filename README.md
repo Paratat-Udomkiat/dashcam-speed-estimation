@@ -208,6 +208,8 @@ A browser page that plays a drive through the API frame by frame and shows the c
 speed, the true speed, running RMSE, API time per frame and a speed-over-time chart. You can also upload your own
 dashcam clip (only the prediction is shown, since a clip has no true speed).
 
+![Web demo in upload mode: a 60 s clip of validation drive 14, predicted speed only](figures/demo.png)
+
 **Needs:** Python 3.10, the comma2k19 data folder, and the ONNX files in `deploy/onnx/` (built once, below).
 
 ```bash
