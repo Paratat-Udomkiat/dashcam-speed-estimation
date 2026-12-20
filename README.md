@@ -1,11 +1,29 @@
 # Vehicle speed estimation from dashcam images
 
-Predicting a car's speed (km/h) for every frame using **camera images only**: no GPS, wheel speed or IMU input.
-Built for a deep learning course project on a subset of the [comma2k19](https://github.com/commaai/comma2k19) driving dataset.
+[![tests](https://github.com/Paratat-Udomkiat/dashcam-speed-estimation/actions/workflows/tests.yml/badge.svg)](https://github.com/Paratat-Udomkiat/dashcam-speed-estimation/actions/workflows/tests.yml)
+![Python 3.10](https://img.shields.io/badge/python-3.10-blue)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.6-ee4c2c)
+![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU-005ced)
+![FastAPI](https://img.shields.io/badge/FastAPI-Docker-009688)
 
-**Test result: RMSE 1.212 km/h over all 9,600 test frames** (average of the 8 per-drive RMSEs 1.103 km/h, MAE 0.90 km/h).
+Predicting a car's speed (km/h) for every frame using **camera images only**: no GPS, wheel speed or IMU input.
+Built for a deep learning course project on a subset of the [comma2k19](https://github.com/commaai/comma2k19) driving dataset,
+then extended into a real-time service that runs on a laptop CPU.
+
+| | Offline model (course submission) | Real-time service (`deploy/`) |
+|---|---|---|
+| Accuracy | **RMSE 1.212 km/h** on 9,600 held-out test frames | RMSE 2.09 km/h out-of-fold (68 drives) |
+| Models | 17-model ensemble + test-time augmentation | 1 model per view, ONNX (top-down INT8) |
+| Looks ahead | 2.8 s | 0.4 s |
+| Time per frame | ~0.5-1.2 s CPU (estimated) | 37.6 ms median end to end over HTTP |
+
+The two accuracy numbers are on different data (test set vs out-of-fold) and are not directly comparable; see
+[Real-time deployment](#real-time-deployment).
 
 ![Predicted vs real speed on the 8 test drives](figures/test_predictions.png)
+
+**Contents:** [Task](#task) · [Approach](#approach) · [Results](#results) · [Failure analysis](#why-drives-400-and-413-are-over-predicted-open-question)
+· [Real-time deployment](#real-time-deployment) · [Run the web demo](#run-the-web-demo) · [Repository](#repository) · [Reproducing](#reproducing)
 
 ## Task
 
@@ -183,6 +201,47 @@ docker compose up --build                                        # mounts deploy
 
 The model files are not in the repository; the container mounts them read-only. `tests/` (18 tests, fake model,
 no model files needed) and the Docker build run in GitHub Actions.
+
+## Run the web demo
+
+A browser page that plays a drive through the API frame by frame and shows the camera image, the live predicted
+speed, the true speed, running RMSE, API time per frame and a speed-over-time chart. You can also upload your own
+dashcam clip (only the prediction is shown, since a clip has no true speed).
+
+**Needs:** Python 3.10, the comma2k19 data folder, and the ONNX files in `deploy/onnx/` (built once, below).
+
+```bash
+# 1. install the service dependencies
+py -3.10 -m pip install -r deploy/api/requirements.txt pandas
+
+# 2. build the model files once (needs the training checkpoints)
+py -3.10 deploy/export_onnx.py   --data-root ../final_Project
+py -3.10 deploy/quantize_int8.py --data-root ../final_Project
+
+# 3. start the demo (the API is served inside it at /api)
+py -3.10 deploy/demo_web.py --data-root ../final_Project      # --port 8001 by default
+```
+
+Open <http://127.0.0.1:8001>, then:
+
+1. **Dataset drive:** pick a drive and press **Play**. Only fold-0 validation drives are listed, so the deployed
+   fold-0 models have never trained on them. Keep *Real-time pace* on to play at 20 fps.
+2. **Upload clip:** choose a video file (forward-facing dashcam, ideally a similar camera position to comma2k19).
+   Frames are re-encoded by the browser, so accuracy is lower than on the original JPEGs.
+
+Speeds appear 8 frames (0.4 s) after the camera frame, as in the API. On the machine above a frame takes about
+40 ms, inside the 50 ms budget at 20 fps. Use `http://127.0.0.1`, not `localhost`: on Windows `localhost` tries
+IPv6 first and each request becomes slower.
+
+### Other ways to test it
+
+| Goal | Command |
+|---|---|
+| Unit tests, no models or data needed | `py -3.10 -m pytest tests` |
+| Run the API alone (port 8000) | `docker compose up --build`, or `py -3.10 -m uvicorn deploy.api.app:app --port 8000` |
+| Check the API is up | open <http://127.0.0.1:8000/health> (`503` until the models are loaded) |
+| Stream one drive from the terminal | `py -3.10 deploy/demo_stream.py --data-root ../final_Project --drive 14` (API must be running) |
+| Compare the API against the offline pipeline | `py -3.10 deploy/check_api.py --data-root ../final_Project` |
 
 ## Repository
 
